@@ -1,0 +1,43 @@
+# Bağımlılıklar / sanal ortam
+node_modules/
+.venv/
+venv/
+env/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Eski Electron build
+dist/
+build/
+*.exe
+*.msi
+
+# Yerel oturum / tarayıcı profilleri (Cloudflare çerezleri)
+.r10_profile/
+.r10_chrome_profile/
+.r10_browser_profile/
+.r10_profile_debug/
+.r10_profile_chrome_debug/
+
+# Kullanıcı verisi
+jobs.json
+
+# IDE / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Log / geçici
+*.log
+*.tmp
+*.bak
