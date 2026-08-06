@@ -14,11 +14,14 @@ def main() -> None:
     def on_login() -> None:
         browser.open_login()
 
+    def on_save_session() -> int:
+        return browser.save_session()
+
     def on_close() -> None:
         worker.stop()
         browser.stop()
 
-    app = App(on_login=on_login, on_close=on_close)
+    app = App(on_login=on_login, on_save_session=on_save_session, on_close=on_close)
     app_holder["app"] = app
 
     worker = UpWorker(

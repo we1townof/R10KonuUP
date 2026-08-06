@@ -69,10 +69,13 @@ class UpWorker:
                         continue
 
                     try:
-                        self.browser.visit(target_url)
+                        final_url = self.browser.visit(target_url)
                         job["lastRun"] = now
                         updated = True
-                        self.on_log(f"Konu Yükseltildi: {target_label}", "success")
+                        self.on_log(
+                            f"Konu Yükseltildi: {target_label} | {final_url}",
+                            "success",
+                        )
                     except Exception as exc:
                         self.on_log(f"Hata ({target_label}): {exc}", "error")
 

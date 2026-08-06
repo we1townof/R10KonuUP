@@ -25,6 +25,7 @@ build/
 .r10_browser_profile/
 .r10_profile_debug/
 .r10_profile_chrome_debug/
+.r10_session_cookies.json
 
 # Kullanıcı verisi
 jobs.json

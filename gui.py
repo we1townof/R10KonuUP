@@ -14,10 +14,12 @@ class App(ctk.CTk):
     def __init__(
         self,
         on_login: Callable[[], None],
+        on_save_session: Callable[[], int],
         on_close: Callable[[], None],
     ) -> None:
         super().__init__()
         self.on_login = on_login
+        self.on_save_session = on_save_session
         self.on_close = on_close
 
         ctk.set_appearance_mode("dark")
@@ -46,12 +48,29 @@ class App(ctk.CTk):
         header.grid(row=0, column=0, sticky="ew", padx=20, pady=(16, 8))
         ctk.CTkLabel(header, text="R10 Konu UP", font=ctk.CTkFont(size=26, weight="bold")).pack()
         ctk.CTkLabel(header, text="Masaüstü Otomatik Tıklayıcı", text_color="gray70").pack()
+        login_row = ctk.CTkFrame(header, fg_color="transparent")
+        login_row.pack(pady=(12, 0))
         ctk.CTkButton(
-            header,
-            text="R10'a Giriş Yap (Oturum Aç)",
+            login_row,
+            text="R10'a Giriş Yap",
             command=self._login_clicked,
             height=36,
-        ).pack(pady=(12, 0))
+            width=180,
+        ).pack(side="left", padx=(0, 8))
+        ctk.CTkButton(
+            login_row,
+            text="Oturumu Kaydet (Chrome kapanır)",
+            command=self._save_session_clicked,
+            height=36,
+            width=240,
+            fg_color="#047857",
+            hover_color="#065f46",
+        ).pack(side="left")
+        ctk.CTkLabel(
+            header,
+            text="Giriş → Oturumu Kaydet (tüm çerezler + aynı Chrome profili) → headless UP",
+            text_color="gray70",
+        ).pack(pady=(6, 0))
 
         # Add form
         form = ctk.CTkFrame(self)
@@ -297,6 +316,22 @@ class App(ctk.CTk):
                 self.ui_log(f"Giriş açılamadı: {exc}", "error")
 
         threading.Thread(target=run, name="login-btn", daemon=True).start()
+
+    def _save_session_clicked(self) -> None:
+        self.add_log("Oturum çerezleri kaydediliyor...", "info")
+
+        def run() -> None:
+            try:
+                n = self.on_save_session()
+                self.ui_log(
+                    f"Oturum kaydedildi ({n} çerez, tüm alanlar). "
+                    "Aynı Chrome profili ile headless UP hazır.",
+                    "success",
+                )
+            except Exception as exc:
+                self.ui_log(f"Oturum kaydedilemedi: {exc}", "error")
+
+        threading.Thread(target=run, name="save-session", daemon=True).start()
 
     def add_log(self, message: str, _type: str = "info") -> None:
         import datetime
