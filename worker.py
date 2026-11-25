@@ -51,7 +51,16 @@ class UpWorker:
         return job.get("url"), "Bilinmeyen Konu"
 
     def _run(self) -> None:
+        waiting_logged = False
         while not self._stop.is_set():
+            # Giriş penceresi açıkken UP yapma: visit() pencereyi kapatıp girişi yarıda keserdi.
+            if self.browser.login_open():
+                if not waiting_logged:
+                    self.on_log("Giriş penceresi açık; giriş yapıp «Oturumu Kaydet»e basınca UP başlayacak.", "info")
+                    waiting_logged = True
+                self._stop.wait(self.check_interval)
+                continue
+            waiting_logged = False
             try:
                 jobs = storage.load_jobs()
                 now = int(time.time() * 1000)

@@ -334,6 +334,10 @@ class BrowserManager:
                 pass
             self._stop_chrome_unlocked()
 
+    def login_open(self) -> bool:
+        """Görünür giriş penceresi açık mı? (Açıkken UP döngüsü pencereyi kapatmamalı.)"""
+        return self._mode == "headed" and _port_open(self._port)
+
     def open_login(self) -> None:
         with self._lock:
             self._ensure_chrome(mode="headed")
