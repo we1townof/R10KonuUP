@@ -32,6 +32,10 @@ CHROME_CANDIDATES = [
 ]
 
 
+class LoginWindowOpen(RuntimeError):
+    """visit() giriş penceresi açıkken çağrıldı."""
+
+
 def find_browser() -> Path:
     for path in CHROME_CANDIDATES:
         if path.is_file():
@@ -359,6 +363,9 @@ class BrowserManager:
     def visit(self, url: str) -> str:
         """Aynı tarayıcı + profil, headless; kayıtlı tüm çerezler yüklenir."""
         with self._lock:
+            # Görünür giriş penceresi açıksa ASLA kapatma (kullanıcı giriş yapıyor olabilir).
+            if self._mode == "headed" and _port_open(self._port):
+                raise LoginWindowOpen("Giriş penceresi açık; UP ertelendi.")
             if _port_open(self._port) and self._mode != "headless":
                 try:
                     self._export_cookies_unlocked()

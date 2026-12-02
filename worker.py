@@ -8,7 +8,7 @@ import time
 from typing import Any, Callable, Optional
 
 import storage
-from browser_manager import BrowserManager
+from browser_manager import BrowserManager, LoginWindowOpen
 
 LogCallback = Callable[[str, str], None]
 JobsCallback = Callable[[list[dict[str, Any]]], None]
@@ -73,6 +73,8 @@ class UpWorker:
                     if now - last_run < interval_ms:
                         continue
 
+                    if self.browser.login_open():
+                        break  # giriş penceresi tur ortasında açıldı; kalan konular sonra
                     target_url, target_label = self._pick_target(job)
                     if not target_url:
                         continue
@@ -85,6 +87,8 @@ class UpWorker:
                             f"Konu Yükseltildi: {target_label} | {final_url}",
                             "success",
                         )
+                    except LoginWindowOpen:
+                        break
                     except Exception as exc:
                         self.on_log(f"Hata ({target_label}): {exc}", "error")
 
