@@ -42,3 +42,4 @@ desktop.ini
 *.log
 *.tmp
 *.bak
+.r10_user_agent.json

@@ -8,7 +8,8 @@ import time
 from typing import Any, Callable, Optional
 
 import storage
-from browser_manager import BrowserManager, LoginWindowOpen
+from browser_manager import HOME_URL, BrowserManager, DeviceVerificationNeeded, LoginWindowOpen
+from notify import notify
 
 LogCallback = Callable[[str, str], None]
 JobsCallback = Callable[[list[dict[str, Any]]], None]
@@ -88,6 +89,16 @@ class UpWorker:
                             "success",
                         )
                     except LoginWindowOpen:
+                        break
+                    except DeviceVerificationNeeded as exc:
+                        # Pencere açık kalır; kullanıcı doğrulayıp «Oturumu Kaydet»e basınca UP sürer.
+                        self.on_log(f"{exc}", "error")
+                        notify("R10 Konu UP: r10 cihaz doğrulaması istiyor. Bilgisayarda açılan "
+                               "Chrome penceresinde doğrulayıp «Oturumu Kaydet»e basın.")
+                        try:
+                            self.browser.open_login(HOME_URL)
+                        except Exception as open_exc:
+                            self.on_log(f"Doğrulama penceresi açılamadı: {open_exc}", "error")
                         break
                     except Exception as exc:
                         self.on_log(f"Hata ({target_label}): {exc}", "error")

@@ -19,6 +19,9 @@ from typing import Any, Optional
 ROOT = Path(__file__).resolve().parent
 PROFILE_DIR = ROOT / ".r10_browser_profile"
 COOKIES_FILE = ROOT / ".r10_session_cookies.json"
+UA_FILE = ROOT / ".r10_user_agent.json"  # görünür Chrome kimliği; headless aynısını kullanır
+HOME_URL = "https://www.r10.net/"
+DEVICE_CHECK_TEXTS = ("bu cihazı doğrulayın", "henüz doğrulanmadı", "bu tarayıcıyı doğrulayın")
 LOGIN_URL = "https://www.r10.net/login.php"
 DEBUG_PORT = 9333
 UP_SUCCESS_TEXT = "Konunuz başarıyla üste taşınmıştır"
@@ -34,6 +37,10 @@ CHROME_CANDIDATES = [
 
 class LoginWindowOpen(RuntimeError):
     """visit() giriş penceresi açıkken çağrıldı."""
+
+
+class DeviceVerificationNeeded(RuntimeError):
+    """r10 «Bu cihazı doğrulayın» sayfası çıktı; kullanıcı görünür pencerede doğrulamalı."""
 
 
 def find_browser() -> Path:
@@ -151,6 +158,11 @@ def verify_up_page_text(page_text: str) -> None:
         return
     lower = text.lower()
     snippet = " ".join(text.split())[:180]
+    if any(t in lower for t in DEVICE_CHECK_TEXTS):
+        raise DeviceVerificationNeeded(
+            "r10 cihaz doğrulaması istiyor. Açılan pencerede doğrulayıp «Oturumu Kaydet»e basın. "
+            f"Sayfa: {snippet!r}"
+        )
     if "giriş" in lower or "giris" in lower or "login" in lower:
         raise RuntimeError(
             "UP sayfasında oturum yok. «R10'a Giriş Yap» → giriş → "
@@ -342,10 +354,10 @@ class BrowserManager:
         """Görünür giriş penceresi açık mı? (Açıkken UP döngüsü pencereyi kapatmamalı.)"""
         return self._mode == "headed" and _port_open(self._port)
 
-    def open_login(self) -> None:
+    def open_login(self, url: str = LOGIN_URL) -> None:
         with self._lock:
             self._ensure_chrome(mode="headed")
-            tab = self._new_tab(LOGIN_URL)
+            tab = self._new_tab(url)
             self._activate(tab.get("id"))
             self._bring_window_forward()
 
@@ -356,6 +368,11 @@ class BrowserManager:
                 raise RuntimeError(
                     "Chrome açık değil. Önce giriş yapın, sonra oturumu kaydedin."
                 )
+            if self._mode == "headed":
+                try:
+                    self._capture_user_agent_unlocked()
+                except Exception:
+                    pass
             cookies = self._export_cookies_unlocked()
             self._stop_chrome_unlocked()
             return len(cookies)
@@ -387,7 +404,14 @@ class BrowserManager:
             try:
                 self._ensure_chrome(mode="headless")
                 self._import_cookies_unlocked(cookies)
-                return self._navigate_and_verify(url)
+                try:
+                    return self._navigate_and_verify(url)
+                finally:
+                    # r10 bazı çerezleri (cihazkanit vb.) her ziyarette yeniler; dosyayı güncel tut.
+                    try:
+                        self._export_cookies_unlocked()
+                    except Exception:
+                        pass
             finally:
                 self._stop_chrome_unlocked()
 
@@ -407,6 +431,69 @@ class BrowserManager:
             return cookies
         finally:
             cdp.close()
+
+    def _capture_user_agent_unlocked(self) -> None:
+        """Görünür Chrome'un userAgent + client hints bilgisini kaydet (headless aynısını gösterir)."""
+        pages = [t for t in (self._cdp("/json/list") or []) if t.get("type") == "page"]
+        page = next((t for t in pages if "r10.net" in (t.get("url") or "")), None)
+        if not page or not page.get("webSocketDebuggerUrl"):
+            return
+        cdp = CdpConnection(page["webSocketDebuggerUrl"], timeout=15.0)
+        try:
+            res = cdp.call(
+                "Runtime.evaluate",
+                {
+                    "expression": "(async()=>{const d=navigator.userAgentData;"
+                    "const h=d?await d.getHighEntropyValues(['architecture','bitness','model',"
+                    "'platformVersion','fullVersion','fullVersionList','wow64']):{};"
+                    "return {ua:navigator.userAgent,lang:navigator.language,"
+                    "brands:d?d.brands:[],mobile:d?d.mobile:false,platform:d?d.platform:'Windows',h:h};})()",
+                    "awaitPromise": True,
+                    "returnByValue": True,
+                },
+            )
+        finally:
+            cdp.close()
+        info = ((res or {}).get("result") or {}).get("value")
+        if isinstance(info, dict) and info.get("ua") and "Headless" not in info["ua"]:
+            UA_FILE.write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def _user_agent_override(self, cdp: "CdpConnection") -> Optional[dict]:
+        """Headless için Emulation.setUserAgentOverride parametresi (HeadlessChrome izini sil)."""
+        info: dict = {}
+        try:
+            info = json.loads(UA_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            info = {}
+        if not info.get("ua"):
+            try:
+                ver = cdp.call("Browser.getVersion") or {}
+                ua = str(ver.get("userAgent") or "").replace("HeadlessChrome", "Chrome")
+            except Exception:
+                ua = ""
+            if not ua:
+                return None
+            return {"userAgent": ua, "acceptLanguage": "tr-TR,tr", "platform": "Win32"}
+        h = info.get("h") or {}
+        meta = {
+            "brands": info.get("brands") or [],
+            "fullVersionList": h.get("fullVersionList") or [],
+            "fullVersion": h.get("fullVersion") or "",
+            "platform": info.get("platform") or "Windows",
+            "platformVersion": h.get("platformVersion") or "",
+            "architecture": h.get("architecture") or "",
+            "model": h.get("model") or "",
+            "mobile": bool(info.get("mobile")),
+            "bitness": h.get("bitness") or "",
+            "wow64": bool(h.get("wow64")),
+        }
+        lang = info.get("lang") or "tr-TR"
+        return {
+            "userAgent": info["ua"],
+            "acceptLanguage": f"{lang},{lang.split('-')[0]}",
+            "platform": "Win32",
+            "userAgentMetadata": meta,
+        }
 
     def _import_cookies_unlocked(self, cookies: list[dict[str, Any]]) -> None:
         params = cookies_to_set_params(cookies)
@@ -440,6 +527,9 @@ class BrowserManager:
 
             cdp.call("Page.enable", session_id=session_id)
             cdp.call("Runtime.enable", session_id=session_id)
+            override = self._user_agent_override(cdp)
+            if override:
+                cdp.call("Emulation.setUserAgentOverride", override, session_id=session_id)
 
             nav = cdp.call(
                 "Page.navigate",
